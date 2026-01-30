@@ -264,7 +264,7 @@ function showHelp() {
 
 // Load available exams
 function loadAvailableExams() {
-    const examsList = document.getElementById('examsList');
+    const examsList = document.getElementById('current-exams-list');
     if (!examsList) return;
 
     // Pull exams via exam-connector (teacher saved under autoscribe_exams)
@@ -373,7 +373,7 @@ function startExam(examId) {
 }
 
 // Export functions globally
-window.startMockExam = startMockExam;
+window.startMockExamFromList = startMockExamFromList;
 window.startExam = startExam;
 window.showNextQuestion = showNextQuestion;
 window.showPreviousQuestion = showPreviousQuestion;

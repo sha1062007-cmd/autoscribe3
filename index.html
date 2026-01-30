@@ -13,15 +13,25 @@
 <body>
     <div class="container">
         <header class="header">
-            <div class="logo">
-                <i class="fas fa-graduation-cap"></i>
-                <h1>Autoscribe</h1>
-            </div>
-            <p class="tagline">Accessible Exam Platform for All Students</p>
+            <nav class="nav-bar">
+                <div class="logo-area">
+                    <i class="fas fa-microphone-alt"></i>
+                    <span class="logo-text">AutoScribe</span>
+                </div>
+                <div class="nav-links">
+                    <a href="#" onclick="showLogin('student')">Student</a>
+                    <a href="#" onclick="showLogin('teacher')">Teacher</a>
+                    <button class="start-exam-btn" onclick="showLogin('student')">Start Exam</button>
+                </div>
+            </nav>
         </header>
 
         <main class="main-content">
-            <div class="login-container">
+            <div class="hero-section" id="hero-area">
+                <p class="hero-subline">Education Without Barriers</p>
+                <h1 class="hero-title">Write Exams with <span class="purple-text">Your Voice</span></h1>
+                <p class="hero-desc">An AI-powered voice-first exam writing system designed for blind and visually impaired students. Complete independence. Total privacy. Equal opportunity.</p>
+                
                 <div class="login-options">
                     <div class="login-card teacher-card" onclick="showLogin('teacher')">
                         <div class="card-icon">

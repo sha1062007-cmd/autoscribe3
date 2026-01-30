@@ -5,7 +5,46 @@ console.log('Loading enhanced-mock-exam.js...');
     'use strict';
 
     // Mock Exam Questions
-    const mockExamQuestions = [];
+    const mockExamQuestions = [
+        {
+            id: 'mock-q1',
+            type: 'mcq',
+            text: 'What is the full form of RAM?',
+            options: ['Read Access Memory', 'Random Access Memory', 'Rapid Access Memory', 'Real Access Memory'],
+            correctAnswer: 1,
+            marks: 2
+        },
+        {
+            id: 'mock-q2',
+            type: 'mcq',
+            text: 'Which of the following is an input device?',
+            options: ['Monitor', 'Printer', 'Keyboard', 'Speaker'],
+            correctAnswer: 2,
+            marks: 2
+        },
+        {
+            id: 'mock-q3',
+            type: 'mcq',
+            text: 'What is the main function of the CPU?',
+            options: ['Store data', 'Display graphics', 'Process instructions', 'Print documents'],
+            correctAnswer: 2,
+            marks: 2
+        },
+        {
+            id: 'mock-q4',
+            type: 'text',
+            text: 'Briefly explain what an Operating System does.',
+            correctAnswer: 'An operating system manages computer hardware and software resources.',
+            marks: 2
+        },
+        {
+            id: 'mock-q5',
+            type: 'text',
+            text: 'What is the importance of a password in digital security?',
+            correctAnswer: 'A password protects against unauthorized access to data.',
+            marks: 2
+        }
+    ];
 
     // Mock Exam State
     let currentMockExam = {

@@ -22,7 +22,7 @@
                 <div class="user-info">
                     <span id="student-name">Welcome, Student</span>
                     <div class="accessibility-controls">
-                        <button class="accessibility-btn" onclick="toggleVoiceMode()" title="Toggle Voice Mode">
+                        <button class="accessibility-btn" title="Toggle Voice Mode">
                             <i class="fas fa-microphone"></i>
                         </button>
                         <button class="accessibility-btn" onclick="adjustFontSize('increase')"
@@ -45,11 +45,10 @@
         </header>
 
         <!-- Automated Voice Status Bar -->
-        <div id="voicePremiumBar" class="voice-status-bar off" style="margin-bottom: 20px;">
+        <div id="voicePremiumBar" class="voice-status-bar off">
             <i class="fas fa-microphone-slash"></i>
-            <span id="voiceStatusText" style="margin: 0 15px;">Automated Voice Flow: Inactive</span>
-            <button id="enableVoicePremiumBtn" class="accessibility-btn"
-                style="background: white; border: none; padding: 5px 15px; border-radius: 8px; font-weight: 700; cursor: pointer;">
+            <span id="voiceStatusText">Automated Voice Flow: Inactive</span>
+            <button id="enableVoicePremiumBtn" class="accessibility-btn">
                 Enable Voice
             </button>
         </div>
@@ -110,8 +109,7 @@
                                 <p><i class="fas fa-clock"></i> 10 Minutes</p>
                                 <p><i class="fas fa-star"></i> Perfect for practice!</p>
                             </div>
-                            <button class="action-btn mock-exam-btn" onclick="startMockExam()"
-                                style="background: linear-gradient(135deg, #86efac 0%, #bbf7d0 100%); font-weight: 700; margin-top: 10px;">
+                            <button class="action-btn mock-exam-btn" onclick="startMockExam()">
                                 <i class="fas fa-play-circle"></i> Start Mock Exam
                             </button>
                         </div>
@@ -185,8 +183,7 @@
                         <!-- Task 1: Sentence Box for Descriptive answers -->
                         <div id="sentenceBoxContainer" class="sentence-box-container"
                             style="display: none; margin-top: 1.5rem;">
-                            <div id="sentenceBox" class="sentence-box"
-                                style="min-height: 150px; background: #f8fafc; border: 1px solid #e2e8f0; padding: 15px; border-radius: 12px; font-size: 1.1rem; line-height: 1.6;">
+                            <div id="sentenceBox" class="sentence-box">
                                 ... listening ...
                             </div>
                             <div class="live-indicator"
@@ -434,6 +431,8 @@
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
     <script src="exam-connector.js"></script>
+    <script src="script.js"></script>
+    <script src="enhanced-mock-exam.js"></script>
     <script src="automated-flow.js"></script>
     <script>
         // Custom button for the premium bar in dashboard
@@ -444,7 +443,7 @@
 
             if (bar.classList.contains('off')) {
                 bar.classList.remove('off');
-                bar.style.backgroundColor = '#4CAF50';
+                bar.classList.add('active');
                 statusText.textContent = 'Automated Voice Flow: Active';
                 this.textContent = 'Disable Voice';
                 icon.className = 'fas fa-microphone';
@@ -453,7 +452,7 @@
                 if (window.initFlow) window.initFlow();
             } else {
                 bar.classList.add('off');
-                bar.style.backgroundColor = '#64748b';
+                bar.classList.remove('active');
                 statusText.textContent = 'Automated Voice Flow: Inactive';
                 this.textContent = 'Enable Voice';
                 icon.className = 'fas fa-microphone-slash';

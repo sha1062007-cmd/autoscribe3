@@ -457,7 +457,9 @@ document.addEventListener('DOMContentLoaded', function () {
             case 'R':
                 e.preventDefault();
                 // Replay question + options
-                loadExamQuestion(window.currentExamState.currentQuestionIndex);
+                if (window.currentExamState) {
+                    loadExamQuestion(window.currentExamState.currentQuestionIndex);
+                }
                 break;
             case 'q':
             case 'Q':

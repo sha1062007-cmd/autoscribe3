@@ -7,6 +7,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const multer = require('multer');
 const fs = require('fs');
+const axios = require('axios');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -14,12 +15,17 @@ const PORT = process.env.PORT || 3000;
 // Middleware
 app.use(cors());
 app.use(express.json());
-app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.static(__dirname));
 
 // MongoDB Connection
 mongoose.connect(process.env.MONGODB_URI || 'mongodb://localhost:27017/autoscribe', {
     useNewUrlParser: true,
     useUnifiedTopology: true
+}).then(() => {
+    console.log('Connected to MongoDB');
+}).catch(err => {
+    console.error('MongoDB connection error:', err.message);
+    console.log('Running in offline mode (static files only)');
 });
 
 // Models
@@ -154,6 +160,88 @@ app.post('/api/scheduled-exams', authenticateToken, async (req, res) => {
         res.status(201).json(scheduledExam);
     } catch (error) {
         res.status(500).json({ error: error.message });
+    }
+});
+
+
+// AI-Powered Transcript Refiner Route
+app.post('/api/refine-transcript', authenticateToken, async (req, res) => {
+    try {
+        const { rawTranscript } = req.body;
+
+        if (!rawTranscript) {
+            return res.status(400).json({ error: 'Raw transcript is required.' });
+        }
+
+        const scientificRefinerPrompt = `You are a specialized scientific transcriber. Your task is to convert spoken academic text into properly formatted technical notation. Follow these rules strictly:
+1.  **Chemicals**: Convert spoken chemical formulas into LaTeX format. Example: 'H two O' becomes $H_2O$. 'carbon dioxide' becomes $CO_2$.
+2.  **Math**: Convert spoken mathematical expressions into LaTeX format. Example: 'x squared plus y squared' becomes $x^2 + y^2$. 'integral of x dx' becomes $\int x \, dx$.
+3.  **Standardization**: Fix common homophones based on context (e.g., 'sum' instead of 'some' in a math context).
+4.  **Output**: Only return the corrected text as a single string.
+
+The student is speaking a mathematical or scientific solution. Transcribe their speech into LaTeX format where applicable.`;
+
+        const fullPrompt = `${scientificRefinerPrompt}\n\nRaw Transcript: "${rawTranscript}"`;
+
+        // NOTE: This is a placeholder for your actual AI service call.
+        // const correctedText = await callGemini(fullPrompt);
+        // For now, we will simulate the AI call.
+        const response = await axios.post('https://api.ai-service.com/v1/refine', {
+            prompt: fullPrompt,
+            temperature: 0.1,
+            max_tokens: 300
+        }, {
+            headers: {
+                'Authorization': `Bearer ${process.env.AI_SERVICE_API_KEY}`,
+                'Content-Type': 'application/json'
+            }
+        });
+
+        // Assuming the AI returns a JSON object like { "correctedText": "..." }
+        // If the AI returns just text, you might need to adjust this.
+        const correctedText = response.data.correctedText || response.data.text || rawTranscript;
+
+        res.json({ correctedText });
+
+    } catch (error) {
+        console.error('AI refiner service error:', error.response ? error.response.data : error.message);
+        res.status(500).json({ error: 'Failed to refine transcript.' });
+    }
+});
+
+// AI-Powered Image Analysis Route
+app.post('/api/analyze-image', authenticateToken, async (req, res) => {
+    try {
+        const { imageUrl } = req.body;
+
+        if (!imageUrl) {
+            return res.status(400).json({ error: 'Image URL is required.' });
+        }
+
+        const imagePrompt = `Analyze this scientific diagram. Provide a detailed description for a blind student using a 'Spatial Layout' method.
+1.  Start with the main title of the diagram or graph.
+2.  Describe the X and Y axes for graphs, including their labels and units.
+3.  For diagrams, describe the main components and their positions relative to each other (e.g., 'The mitochondria is located to the right of the nucleus').
+4.  Explain the relationships, data points, lines, and curves shown.
+5.  Conclude with a summary of what the visual represents.`;
+
+        // NOTE: Replace 'https://api.ai-service.com/v1/analyze' with the actual URL of your AI service's vision endpoint.
+        const response = await axios.post('https://api.ai-service.com/v1/analyze', {
+            prompt: imagePrompt,
+            image_url: imageUrl,
+            temperature: 0.2
+        }, {
+            headers: {
+                'Authorization': `Bearer ${process.env.AI_SERVICE_API_KEY}`,
+                'Content-Type': 'application/json'
+            }
+        });
+
+        res.json({ description: response.data.description });
+
+    } catch (error) {
+        console.error('AI image analysis service error:', error.response ? error.response.data : error.message);
+        res.status(500).json({ error: 'Failed to analyze the image due to an internal server error.' });
     }
 });
 

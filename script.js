@@ -8,7 +8,10 @@ var recognition = window.autoscribeRecognition || null; window.autoscribeRecogni
 document.addEventListener('DOMContentLoaded', function() {
     initializeSpeechRecognition();
     setupEventListeners();
-    announcePageLoad();
+    // Only announce page load on the main login page, not on dashboards.
+    if (document.getElementById('teacher-form') || document.getElementById('student-form')) {
+        announcePageLoad();
+    }
 });
 
 // Initialize speech recognition for accessibility
@@ -25,16 +28,22 @@ function initializeSpeechRecognition() {
 // Setup event listeners
 function setupEventListeners() {
     // Teacher form submission
-    document.getElementById('teacher-form').addEventListener('submit', function(e) {
-        e.preventDefault();
-        handleTeacherLogin();
-    });
+    const teacherForm = document.getElementById('teacher-form');
+    if (teacherForm) {
+        teacherForm.addEventListener('submit', function(e) {
+            e.preventDefault();
+            handleTeacherLogin();
+        });
+    }
 
     // Student form submission
-    document.getElementById('student-form').addEventListener('submit', function(e) {
-        e.preventDefault();
-        handleStudentLogin();
-    });
+    const studentForm = document.getElementById('student-form');
+    if (studentForm) {
+        studentForm.addEventListener('submit', function(e) {
+            e.preventDefault();
+            handleStudentLogin();
+        });
+    }
 
 
     // Keyboard navigation
@@ -339,6 +348,12 @@ function clearUserData() {
     localStorage.removeItem('currentUser');
 }
 
+// Global Logout function
+function logout() {
+    clearUserData();
+    window.location.href = 'index.html';
+}
+
 // Export functions for use in other pages
 window.AutoscribeUtils = {
     speak,
@@ -347,6 +362,9 @@ window.AutoscribeUtils = {
     storeUserData,
     getUserData,
     clearUserData,
+    logout,
     toggleHighContrast,
     adjustFontSize
 };
+
+window.logout = logout;

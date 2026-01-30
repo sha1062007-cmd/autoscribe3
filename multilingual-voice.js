@@ -18,6 +18,7 @@ const LANGUAGES = {
             answerC: ['answer c', 'option c', 'select c', 'c'],
             answerD: ['answer d', 'option d', 'select d', 'd'],
             submit: ['submit', 'submit exam', 'finish', 'end exam'],
+            review: ['review my answer', 'read my answer', 'read back', 'check my answer', 'verify answer'],
             help: ['help', 'commands', 'what can i say']
         },
         messages: {
@@ -35,6 +36,7 @@ const LANGUAGES = {
             listening: 'Listening...',
             notUnderstood: 'Sorry, I did not understand. Please try again.',
             timeWarning: '{minutes} minutes remaining.',
+            reviewPrompt: 'Your current answer is: {answer}. Would you like to keep it or edit?',
             timeUp: 'Time is up. Submitting your exam.'
         }
     },
@@ -53,6 +55,7 @@ const LANGUAGES = {
             answerC: ['பதில் சி', 'விருப்பம் சி', 'சி தேர்வு செய்', 'சி'],
             answerD: ['பதில் டி', 'விருப்பம் டி', 'டி தேர்வு செய்', 'டி'],
             submit: ['சமர்ப்பி', 'தேர்வை முடி', 'முடி'],
+            review: ['எனது பதிலைச் சரிபார்க்கவும்', 'பதிலை படி', 'பதிலைச் சரிபார்க்கவும்'],
             help: ['உதவி', 'கட்டளைகள்', 'நான் என்ன சொல்லலாம்']
         },
         messages: {
@@ -70,6 +73,7 @@ const LANGUAGES = {
             listening: 'கேட்கிறது...',
             notUnderstood: 'மன்னிக்கவும், புரியவில்லை. மீண்டும் முயற்சிக்கவும்.',
             timeWarning: '{minutes} நிமிடங்கள் மீதமுள்ளன.',
+            reviewPrompt: 'உங்கள் தற்போதைய பதில்: {answer}. நீங்கள் அதை வைக்க விரும்புகிறீர்களா அல்லது திருத்த விரும்புகிறீர்களா?',
             timeUp: 'நேரம் முடிந்தது. உங்கள் தேர்வு சமர்ப்பிக்கப்படுகிறது.'
         }
     },
@@ -88,10 +92,11 @@ const LANGUAGES = {
             answerC: ['उत्तर सी', 'विकल्प सी', 'सी चुनें', 'सी'],
             answerD: ['उत्तर डी', 'विकल्प डी', 'डी चुनें', 'डी'],
             submit: ['जमा करें', 'परीक्षा समाप्त करें', 'खत्म करें'],
+            review: ['मेरा उत्तर पढ़ें', 'उत्तर की समीक्षा करें', 'उत्तर जांचें'],
             help: ['मदद', 'आदेश', 'मैं क्या कह सकता हूं']
         },
         messages: {
-            welcome: 'परीक्षा में आपका स्वागत है। आपके पास {questions} प्रश्नों को पूरा करने के लिए {duration} मिनट हैं।',
+            welcome: 'परीक्षा में स्वागत है। आपके पास {questions} प्रश्नों को पूरा करने के लिए {duration} मिनट हैं।',
             questionPrefix: 'प्रश्न {number} कुल {total} में से।',
             optionsPrefix: 'विकल्प हैं:',
             optionFormat: 'विकल्प {letter}, {text}।',
@@ -105,6 +110,7 @@ const LANGUAGES = {
             listening: 'सुन रहा हूं...',
             notUnderstood: 'क्षमा करें, मैं समझ नहीं पाया। कृपया पुनः प्रयास करें।',
             timeWarning: '{minutes} मिनट शेष हैं।',
+            reviewPrompt: 'आपका वर्तमान उत्तर है: {answer}। क्या आप इसे रखना चाहते हैं या संपादित करना चाहते हैं?',
             timeUp: 'समय समाप्त हो गया है। आपकी परीक्षा जमा की जा रही है।'
         }
     }
@@ -133,6 +139,7 @@ function initMultilingualVoice(language = 'en') {
 
         recognition.onresult = function (event) {
             const transcript = event.results[event.results.length - 1][0].transcript;
+            console.log('Heard:', transcript);
             handleMultilingualVoiceCommand(transcript);
         };
 
@@ -140,17 +147,25 @@ function initMultilingualVoice(language = 'en') {
             console.error('Speech recognition error:', event.error);
             if (event.error === 'no-speech') {
                 speak(LANGUAGES[currentLanguage].messages.notUnderstood);
+            } else if (event.error === 'audio-capture') {
+                alert('Microphone not found. Please check your device.');
+            } else if (event.error === 'not-allowed') {
+                alert('Microphone access denied. Please allow microphone permission.');
             }
         };
 
         recognition.onend = function () {
+            console.log('Recognition ended');
             // Only auto-restart if not currently speaking via TTS
             if (isVoiceEnabled && !isSpeakingNow) {
-                try {
-                    recognition.start();
-                } catch (e) {
-                    console.log('Recognition restart prevented:', e);
-                }
+                setTimeout(() => {
+                    try {
+                        recognition.start();
+                        console.log('Recognition restarted');
+                    } catch (e) {
+                        console.log('Recognition restart prevented:', e);
+                    }
+                }, 100);
             }
         };
 
@@ -296,6 +311,10 @@ function executeCommand(commandType, transcript) {
             readCurrentOptions();
             break;
 
+        case 'review':
+            reviewUserAnswer();
+            break;
+
         case 'answerA':
             selectOptionByVoice(0);
             break;
@@ -368,6 +387,38 @@ function readQuestionAndOptions() {
     });
 }
 
+// Review user answer
+function reviewUserAnswer() {
+    const sentenceBox = document.getElementById('sentenceBox') || 
+                       document.getElementById('free-text-answer') ||
+                       document.getElementById('mock-text-answer-input');
+    
+    if (sentenceBox) {
+        const currentAnswer = (sentenceBox.tagName === 'DIV' ? sentenceBox.textContent : sentenceBox.value);
+        if (!currentAnswer || currentAnswer.trim() === "" || currentAnswer.includes("listening")) {
+            speak("You haven't provided an answer yet.");
+        } else {
+            speak(formatMessage('reviewPrompt', { answer: currentAnswer }));
+        }
+    } else {
+        // For MCQ, read back selected option
+        if (window.currentExamState && window.currentExamState.exam) {
+            const idx = window.currentExamState.currentQuestionIndex;
+            const q = window.currentExamState.exam.questions[idx];
+            const ansIdx = window.currentExamState.answers[q.id];
+            
+            if (ansIdx !== undefined && q.options && q.options[ansIdx]) {
+                speak(formatMessage('selected', { 
+                    letter: String.fromCharCode(65 + ansIdx), 
+                    text: q.options[ansIdx] 
+                }));
+            } else {
+                speak("No option selected yet.");
+            }
+        }
+    }
+}
+
 // Select option by voice
 function selectOptionByVoice(index) {
     // Try different selection functions
@@ -425,9 +476,11 @@ function toggleVoiceMode() {
             recognition.start();
             isVoiceEnabled = true;
             updateVoiceStatus(true);
-            speak('Voice mode enabled');
+            speak('Voice mode enabled. Say commands like "next", "previous", or "answer A"');
+            console.log('Voice mode enabled');
         } catch (e) {
             console.error('Error starting recognition:', e);
+            alert('Failed to start voice recognition. Check microphone permissions.');
         }
     }
 }

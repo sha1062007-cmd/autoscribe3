@@ -22,12 +22,14 @@ document.addEventListener('DOMContentLoaded', function() {
     loadScheduledExams();
     setupFileUpload();
     setupTTSControls();
+    
     // Configure PDF.js worker if available
     if (window['pdfjsLib']) {
         try {
             pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.7.107/pdf.worker.min.js';
         } catch (e) {}
-
+    }
+});
 // OCR fallback: rasterize each PDF page and run Tesseract
 async function ocrExtractTextFromPDF(file) {
     try {
@@ -206,8 +208,6 @@ function escapeHtml(s){
       .replace(/"/g,'&quot;')
       .replace(/'/g,'&#39;');
 }
-    }
-});
 
 // Setup event listeners
 function setupEventListeners() {

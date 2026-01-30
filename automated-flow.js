@@ -17,11 +17,17 @@
         timerInterval: null,
         isLocked: false, // Task 3: Lock state
         isNavigating: false, // Guard to prevent double-firing commands
+        isConfirming: false, // New state for review confirmation
+        isConfirmingSubmit: false,
         userAnswers: {} // Task fixes: Store answers by index
     };
 
     const FILLER_WORDS = ['um', 'uh', 'ah', 'like', 'you know', 'basically', 'actually', 'sort of', 'kind of', 'i mean', 'right', 'so'];
-    const COMMAND_PHRASES = ['next question', 'previous question', 'lock answer', 'submit exam', 'submit', 'next', 'previous'];
+    const COMMAND_PHRASES = [
+        'next question', 'previous question', 'lock answer', 'submit exam', 
+        'submit', 'next', 'previous', 'read my answer', 'review answer', 
+        'verify answer', 'repeat my answer', 'repeat question', 'unlock answer'
+    ];
 
     // Dynamic element lookup
     const getElements = () => ({
@@ -42,17 +48,79 @@
     });
 
     const recognition = new (window.SpeechRecognition || window.webkitSpeechRecognition)();
-    recognition.continuous = true;
+    const synthesis = window.speechSynthesis;
+
+    // Initialize speech recognition settings
+    recognition.continuous = true; 
     recognition.interimResults = true;
     recognition.lang = 'en-US';
 
-    const synthesis = window.speechSynthesis;
+    // Define startListening function before it's used in event handlers
+    function startListening() {
+        if (flowState.isListening) {
+            console.log('Already listening, ignoring duplicate start');
+            return;
+        }
+        
+        try {
+            console.log('Starting speech recognition...');
+            recognition.start();
+            flowState.isListening = true;
+            const els = getElements();
+            if (els.statusIndicator) els.statusIndicator.style.display = 'inline-block';
+            console.log('Speech recognition started successfully');
+        } catch (e) {
+            console.error('Error starting speech recognition:', e);
+            if (flowState.isListening) {
+                console.log('Retrying start in 1 second...');
+                setTimeout(startListening, 1000);
+            }
+        }
+    }
+
+    // Attach the onend handler after startListening is defined
+    recognition.onend = function() {
+        if (flowState.isListening && !synthesis.speaking) {
+            console.log('Recognition ended unexpectedly, restarting...');
+            startListening();
+        }
+    };
+
+    // Add error handling
+    recognition.onerror = function(event) {
+        console.error('Speech recognition error', event.error);
+        if (flowState.isListening) {
+            console.log('Attempting to restart after error...');
+            setTimeout(startListening, 1000);
+        }
+    };
 
     function speak(text, callback) {
-        if (synthesis.speaking) synthesis.cancel();
+        // This is the definitive fix. It creates a robust pause-and-resume cycle.
+        try {
+            recognition.stop();
+        } catch(e) {
+            // Ignore if already stopped
+        }
+
+        if (synthesis.speaking) {
+            synthesis.cancel();
+        }
+
         const utterance = new SpeechSynthesisUtterance(text);
         utterance.rate = 1.0;
-        if (callback) utterance.onend = callback;
+
+        // The most important part: ALWAYS restart listening after speaking ends.
+        utterance.onend = () => {
+            if (flowState.isListening) { // Only restart if the voice flow is active
+                startListening();
+            }
+            // Execute any other callback that was passed.
+            if (callback) {
+                callback();
+            }
+        };
+
         synthesis.speak(utterance);
     }
 
@@ -102,7 +170,7 @@
         // Sync with main exam state for PDF generation
         if (window.currentExamState) {
             if (!window.currentExamState.answers) window.currentExamState.answers = {};
-            const cleanAns = formatSpeech(data.answer); // Final scrub before saving
+            const cleanAns = typeof data.answer === 'string' ? formatSpeech(data.answer) : data.answer;
             window.currentExamState.answers[data.id] = cleanAns;
 
             if (window.currentExamState.answersArray) {
@@ -182,6 +250,7 @@
         const savedAnswer = flowState.userAnswers[index];
 
         if (q.type === 'mcq' || (q.options && q.options.length > 0)) {
+            recognition.continuous = false; // Listen for single commands like "Option A"
             flowState.currentPart = 'A';
             renderPartA(q, els);
             if (savedAnswer !== undefined && savedAnswer !== null) {
@@ -192,6 +261,7 @@
                 flowState.selectedOption = null;
             }
         } else {
+            recognition.continuous = true; // Listen continuously for long-form answers
             flowState.currentPart = 'B';
             renderPartB(els);
             if (savedAnswer) {
@@ -225,9 +295,45 @@
         }, 1000);
     }
 
-    function readQuestionFlow(q) {
+    async function analyzeImage(imageUrl) {
+        console.log("--- AI VISION: Analyzing image ---", { url: imageUrl });
+        try {
+            const token = localStorage.getItem('authToken');
+            const response = await fetch('/api/analyze-image', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token}`
+                },
+                body: JSON.stringify({ imageUrl })
+            });
+
+            if (!response.ok) {
+                const errorData = await response.json();
+                throw new Error(errorData.error || 'Image analysis request failed');
+            }
+
+            const result = await response.json();
+            console.log("--- AI VISION RESULT ---", result);
+            return result.description;
+
+        } catch (error) {
+            console.error('Error during image analysis:', error.message);
+            return "I am unable to describe the image at this time."; // Fallback message
+        }
+    }
+
+    async function readQuestionFlow(q) {
         const marks = q.marks || 2;
-        let msg = `Question ${flowState.currentIndex + 1}. ${marks} marks.  ${q.text}. `;
+        let msg = ``;
+
+        // Handle images first
+        if (q.imageUrl) {
+            const imageDescription = await analyzeImage(q.imageUrl);
+            msg += `${imageDescription}. `;
+        }
+
+        msg += `Question ${flowState.currentIndex + 1}. ${marks} marks.  ${q.text}. `;
 
         if (flowState.currentPart === 'A' && q.options) {
             msg += "The options are: ";
@@ -238,7 +344,7 @@
         } else {
             msg += "Please speak your answer.";
         }
-        speak(msg, startListening);
+        speak(msg);
     }
 
     function renderPartA(q, els) {
@@ -253,7 +359,7 @@
                 div.className = 'option-premium';
                 div.id = `option-${idx}`;
                 div.innerHTML = `
-                    <div class="option-letter-premium">${String.fromCharCode(65 + idx)}</div>
+                    <div class="option-letter-premium" style="color: #fff;">${String.fromCharCode(65 + idx)}</div>
                     <div class="option-text">${opt}</div>
                 `;
                 els.optionsContainer.appendChild(div);
@@ -273,15 +379,6 @@
         if (els.prevBtn) els.prevBtn.disabled = flowState.currentIndex === 0;
     }
 
-    function startListening() {
-        const els = getElements();
-        if (flowState.isListening) return;
-        try {
-            recognition.start();
-            flowState.isListening = true;
-            if (els.statusIndicator) els.statusIndicator.style.display = 'flex';
-        } catch (e) { }
-    }
 
     function stopListening() {
         const els = getElements();
@@ -292,7 +389,36 @@
         if (els.statusIndicator) els.statusIndicator.style.display = 'none';
     }
 
-    recognition.onresult = (event) => {
+    async function refineTranscript(rawText) {
+        console.log("--- AI REFINER: Sending for refinement ---", { raw: rawText });
+        try {
+            const token = localStorage.getItem('authToken');
+            const response = await fetch('/api/refine-transcript', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token}`
+                },
+                body: JSON.stringify({ rawTranscript: rawText })
+            });
+
+            if (!response.ok) {
+                const errorData = await response.json();
+                throw new Error(errorData.error || 'Refinement request failed');
+            }
+
+            const result = await response.json();
+            console.log("--- AI REFINER RESULT ---", result);
+            // The server now returns an object with a 'correctedText' property
+            return result.correctedText;
+
+        } catch (error) {
+            console.error('Error during transcript refinement:', error.message);
+            return rawText; // Fallback to raw text on error
+        }
+    }
+
+    recognition.onresult = async (event) => {
         const els = getElements();
 
         let interim = '', final = '';
@@ -310,6 +436,94 @@
         const isPrev = raw.includes('previous question');
         const isLock = raw.includes('lock answer') || raw === 'lock';
         const isSubmit = raw.includes('submit exam') || raw === 'submit';
+        const isReview = raw.includes('read my answer') || raw.includes('review answer') || 
+                         raw.includes('verify answer') || raw.includes('repeat my answer') ||
+                         raw.includes('read answer');
+        
+        const isDeleteWord = raw.includes('delete last word') || raw.includes('remove last word');
+        const isClear = raw.includes('clear answer') || raw.includes('delete answer') || raw.includes('erase answer');
+        const isReplace = raw.includes('replace') && raw.includes('with');
+        const isRepeat = raw.includes('repeat question');
+
+        const isYes = raw === 'yes' || raw.includes('correct') || raw.includes('proceed');
+        const isNo = raw === 'no' || raw.includes('edit') || raw.includes('change');
+
+        if (flowState.isConfirming) {
+            if (isYes) {
+                flowState.isConfirming = false;
+                proceedToNext();
+                return;
+            }
+            if (isNo) {
+                flowState.isConfirming = false;
+                speak("Okay, you can continue speaking to edit your answer.", startListening);
+                return;
+            }
+        }
+
+        if (flowState.isConfirmingSubmit) {
+            if (isYes) {
+                flowState.isConfirmingSubmit = false;
+                proceedToSubmit();
+                return;
+            }
+            if (isNo) {
+                flowState.isConfirmingSubmit = false;
+                speak("Okay, continuing the exam. You are on question " + (flowState.currentIndex + 1), startListening);
+                return;
+            }
+        }
+
+        if (isReview) {
+            handleReviewAnswer();
+            return;
+        }
+
+        if (isRepeat) {
+            handleRepeatQuestion();
+            return;
+        }
+
+        if (flowState.currentPart === 'B') {
+            if (isClear) {
+                flowState.tempTranscript = '';
+                if (els.sentenceBox) els.sentenceBox.textContent = '';
+                speak("Answer cleared.");
+                return;
+            }
+
+            if (isDeleteWord) {
+                let words = (flowState.tempTranscript || "").trim().split(/\s+/);
+                if (words.length > 0) {
+                    const removed = words.pop();
+                    flowState.tempTranscript = words.join(' ');
+                    if (els.sentenceBox) els.sentenceBox.textContent = formatSpeech(flowState.tempTranscript);
+                    speak(`Removed ${removed}.`);
+                } else {
+                    speak("Nothing to delete.");
+                }
+                return;
+            }
+
+            if (isReplace) {
+                const match = raw.match(/replace\s+(.+)\s+with\s+(.+)/i);
+                if (match) {
+                    const target = match[1].trim();
+                    const replacement = match[2].trim();
+                    const currentText = flowState.tempTranscript || "";
+                    
+                    if (currentText.toLowerCase().includes(target.toLowerCase())) {
+                        const regex = new RegExp(target, 'gi');
+                        flowState.tempTranscript = currentText.replace(regex, replacement);
+                        if (els.sentenceBox) els.sentenceBox.textContent = formatSpeech(flowState.tempTranscript);
+                        speak(`Replaced ${target} with ${replacement}.`);
+                    } else {
+                        speak(`I couldn't find the word ${target} in your answer.`);
+                    }
+                    return;
+                }
+            }
+        }
 
         if (isNext) {
             console.log("Command: Next Question");
@@ -326,6 +540,8 @@
             finishExam();
             return;
         }
+        const isUnlock = raw.includes('unlock answer');
+
         if (isLock && !flowState.isLocked) {
             console.log("Command: Lock Answer");
             flowState.isLocked = true;
@@ -334,6 +550,22 @@
                 els.sentenceBox.style.opacity = '0.7';
             }
             speak("Answer locked. Say next to proceed.");
+            return;
+        }
+
+        if (isUnlock && flowState.isLocked) {
+            console.log("Command: Unlock Answer");
+            flowState.isLocked = false;
+            if (els.sentenceBox) {
+                els.sentenceBox.classList.remove('saved');
+                els.sentenceBox.style.opacity = '1';
+            }
+            speak("Answer unlocked. You can continue speaking to edit your answer.");
+            return;
+        }
+
+        if (isLock && flowState.isLocked) { // Already locked
+            speak("Answer is already locked. Say 'unlock answer' to make changes, or 'next' to proceed.");
             return;
         }
 
@@ -358,13 +590,14 @@
                 }
             }
         } else {
-            // Descriptive answer display
+            // Descriptive answer display with Refiner step
             if (final) {
-                const cleanFinal = formatSpeech(final);
-                if (cleanFinal) flowState.tempTranscript += ' ' + cleanFinal;
+                const refinedText = await refineTranscript(final);
+                if (refinedText) flowState.tempTranscript += ' ' + refinedText;
             }
 
-            const currentDisplay = formatSpeech(flowState.tempTranscript + ' ' + interim);
+            // Display interim results without full formatting/refinement for responsiveness
+            const currentDisplay = flowState.tempTranscript + ' ' + interim;
 
             if (els.sentenceBox) {
                 els.sentenceBox.textContent = currentDisplay;
@@ -372,14 +605,30 @@
         }
     };
 
-    recognition.onend = () => {
-        // MICROPHONE MUST ALWAYS RESTART - even if locked - to hear "Next"
-        if (flowState.isListening && !synthesis.speaking) {
-            try { recognition.start(); } catch (e) { }
+
+
+    async function handleReviewAnswer() {
+        const els = getElements();
+        const currentAnswer = els.sentenceBox ? els.sentenceBox.textContent : "";
+        
+        if (!currentAnswer || currentAnswer.trim() === "" || currentAnswer.includes("listening")) {
+            speak("You haven't provided an answer yet. Please speak your answer first.");
+            return;
         }
-    };
+
+        stopListening();
+        speak("Your current answer is: " + currentAnswer + ". You can say 'next' to proceed, or continue speaking to edit your answer.", () => {
+            startListening();
+        });
+    }
 
     async function handleNavigationNext() {
+        if (flowState.isNavigating) return;
+        proceedToNext(); // Directly proceed without reading back the answer
+    }
+
+
+    async function proceedToNext() {
         if (flowState.isNavigating) return;
         flowState.isNavigating = true;
 
@@ -390,6 +639,7 @@
         const answer = flowState.currentPart === 'A' ? flowState.selectedOption : (els.sentenceBox ? els.sentenceBox.textContent : "");
 
         await saveToMySQL({ index: flowState.currentIndex, id: q.id, answer });
+
 
         if (flowState.currentIndex < flowState.examQuestions.length - 1) {
             loadItem(flowState.currentIndex + 1);
@@ -412,6 +662,18 @@
 
     async function finishExam() {
         if (flowState.isNavigating) return;
+
+        const els = getElements();
+        stopListening();
+
+        speak("Are you sure you want to submit the exam? Say yes to confirm or no to continue working.", () => {
+            flowState.isConfirmingSubmit = true;
+            startListening();
+        });
+    }
+
+    async function proceedToSubmit() {
+        if (flowState.isNavigating) return;
         flowState.isNavigating = true;
 
         const els = getElements();
@@ -422,12 +684,6 @@
         const answer = flowState.currentPart === 'A' ? flowState.selectedOption : (els.sentenceBox ? els.sentenceBox.textContent : "");
         await saveToMySQL({ index: flowState.currentIndex, id: q.id, answer });
 
-        if (!confirm("Are you sure you want to submit the exam?")) {
-            flowState.isNavigating = false;
-            flowState.isListening = true;
-            startListening();
-            return;
-        }
 
         speak("Exam submitted successfully. Your answers have been saved and the PDF is in your Downloads.");
 
@@ -442,27 +698,110 @@
         else if (window.submitCurrentExam) window.submitCurrentExam();
     }
 
-    // Exports
+    // Exports - Make functions globally available
     window.initFlow = initFlow;
+    window.startListening = startListening;
     window.stopListening = stopListening;
     window.startExamFlow = initFlow;
 
-    // Delayed Event listeners setup
-    const setupListeners = () => {
-        const els = getElements();
-        if (els.nextBtn) els.nextBtn.addEventListener('click', handleNavigationNext);
-        if (els.prevBtn) els.prevBtn.addEventListener('click', handleNavigationPrev);
-        if (els.autoVoiceBtn) els.autoVoiceBtn.addEventListener('click', () => {
-            if (!flowState.isListening) initFlow();
-            else stopListening();
-        });
-    };
+    // Define handleRepeatQuestion before it's used
+    function handleRepeatQuestion() {
+        const q = flowState.examQuestions[flowState.currentIndex];
+        if (q) {
+            stopListening(); // Stop listening while the question is being read
+            readQuestionFlow(q);
+        }
+    }
 
-    // Initial listener setup
+    // Event listeners setup
+    function setupListeners() {
+        const els = getElements();
+        console.log('Setting up event listeners...');
+        
+        // Navigation buttons
+        if (els.nextBtn) {
+            console.log('Next button found, adding click handler');
+            els.nextBtn.addEventListener('click', handleNavigationNext);
+        }
+        
+        if (els.prevBtn) {
+            console.log('Previous button found, adding click handler');
+            els.prevBtn.addEventListener('click', handleNavigationPrev);
+        }
+        
+        // Auto voice button
+        if (els.autoVoiceBtn) {
+            console.log('Auto voice button found, adding click handler');
+            els.autoVoiceBtn.addEventListener('click', () => {
+                console.log('Auto voice button clicked');
+                if (!flowState.isListening) {
+                    console.log('Starting voice flow...');
+                    initFlow();
+                }
+            });
+        }
+        
+        // Add keyboard shortcuts for all pages
+        document.addEventListener('keydown', (e) => {
+            // Only process if not in an input field
+            if (document.activeElement.tagName === 'INPUT') return;
+            
+            if (e.key === 'r' || e.key === 'R') {
+                console.log('R key pressed - repeating question');
+                handleRepeatQuestion();
+            } else if (e.key === 's' || e.key === 'S') {
+                console.log('S key pressed - stopping listening');
+                stopListening();
+            } else if (e.key === 'm' || e.key === 'M') {
+                console.log('M key pressed - toggling microphone');
+                if (flowState.isListening) {
+                    stopListening();
+                } else {
+                    startListening();
+                }
+            }
+        });
+    }
+
+    // Initialize the application
+    function initializeApp() {
+        console.log('Initializing application...');
+        try {
+            // Setup all event listeners
+            setupListeners();
+            
+            // Check if we're on an exam page
+            const isExamPage = document.getElementById('questionText') || 
+                             document.getElementById('question-text') ||
+                             document.getElementById('autoVoiceBtn');
+            
+            // If it's an exam page, start listening automatically
+            if (isExamPage) {
+                console.log('Exam page detected, starting voice recognition...');
+                // Small delay to ensure everything is ready
+                setTimeout(() => {
+                    try {
+                        startListening();
+                        console.log('Voice recognition started successfully');
+                    } catch (e) {
+                        console.error('Failed to start voice recognition:', e);
+                    }
+                }, 1000);
+            } else {
+                console.log('Not an exam page, voice recognition will start when needed');
+            }
+            
+        } catch (error) {
+            console.error('Error initializing application:', error);
+        }
+    }
+
+    // Start the application when the page loads
     if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', setupListeners);
+        document.addEventListener('DOMContentLoaded', initializeApp);
     } else {
-        setupListeners();
+        // If the page is already loaded, run initialization immediately
+        setTimeout(initializeApp, 0);
     }
 
 })();
